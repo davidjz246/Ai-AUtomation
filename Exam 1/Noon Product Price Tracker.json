@@ -1,0 +1,324 @@
+{
+  "name": "Noon Product Price Tracker",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "839084ad-27ac-445f-a075-76ca4f29e851",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4",
+          "mode": "list",
+          "cachedResultName": "Noon Product Price Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5a93c035-f7c4-479b-9caa-ed276e2f9380",
+      "name": "Get row(s) in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Xnqy0rt1BnmqCSFY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json['Product URL'] }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "4815cf36-36b8-48cf-bbf7-b70f1da43728",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "jsCode": "const htmlItems = $input.all();\nconst sheetItems = $('Get row(s) in sheet').all();\n\nreturn htmlItems.map((item, index) => {\n  const html = String(item.json.data || '');\n  const row = sheetItems[index]?.json || {};\n  const url = String(row['Product URL'] || '');\n\n  // 1. Extract Product ID (SKU) from Noon URL (/Z.../p/)\n  const urlSkuMatch = url.match(/\\/([A-Z0-9]{10,})\\/p\\//i);\n  let productId = urlSkuMatch ? urlSkuMatch[1].toUpperCase() : '';\n  let productName = '';\n  let currentPrice = null;\n\n  // 2. Parse JSON-LD Product schema\n  const ldMatches = [...html.matchAll(/<script[^>]*type=[\"']application\\/ld\\+json[\"'][^>]*>([\\s\\S]*?)<\\/script>/gi)];\n  for (const match of ldMatches) {\n    try {\n      const parsed = JSON.parse(match[1].trim());\n      const entries = Array.isArray(parsed) ? parsed : [parsed];\n      const product = entries.find(e => e['@type'] === 'Product');\n      if (product) {\n        productName = product.name || productName;\n        productId = product.sku || productId;\n        const offer = Array.isArray(product.offers) ? product.offers[0] : product.offers;\n        if (offer?.price !== undefined) {\n          currentPrice = Number(offer.price);\n        }\n      }\n    } catch (e) {}\n  }\n\n  // 3. Fallback to OpenGraph / meta tags or inline JSON\n  if (!productName) {\n    const titleMatch = html.match(/<meta[^>]*property=[\"']og:title[\"'][^>]*content=[\"']([^\"']+)[\"']/i)\n      || html.match(/<title>([^<]+)<\\/title>/i);\n    if (titleMatch) {\n      productName = titleMatch[1].replace(/\\s*\\|.*$/, '').trim();\n    }\n  }\n\n  if (currentPrice === null || Number.isNaN(currentPrice)) {\n    const priceMatch = html.match(/<meta[^>]*property=[\"']product:price:amount[\"'][^>]*content=[\"']([0-9.]+)[\"']/i)\n      || html.match(/\"sale_price\"\\s*:\\s*([0-9.]+)/i)\n      || html.match(/\"price\"\\s*:\\s*\"?([0-9.]+)\"?/i);\n    if (priceMatch) {\n      currentPrice = Number(priceMatch[1]);\n    }\n  }\n\n  // 4. Read previously recorded price from Google Sheet\n  const prevRaw = row['Current Price'];\n  const cleanedPrev = (prevRaw !== '' && prevRaw !== null && prevRaw !== undefined)\n    ? Number(String(prevRaw).replace(/[^0-9.]/g, ''))\n    : NaN;\n  const previousPrice = !Number.isNaN(cleanedPrev) ? cleanedPrev : null;\n\n  return {\n    json: {\n      row_number: row.row_number,\n      productUrl: url,\n      productId,\n      productName,\n      currentPrice,\n      previousPrice\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "b37b18a8-c38c-4821-b31b-830becdd687b",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d3631ce9-c59d-4383-b756-2d5e93aa6b88",
+              "leftValue": "={{ $json.currentPrice !== null && $json.currentPrice !== $json.previousPrice }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        896,
+        0
+      ],
+      "id": "23b75790-4b17-465b-bb25-0e7239c7b41a",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4",
+          "mode": "list",
+          "cachedResultName": "Noon Product Price Tracker",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/18Imo4YwHt6amspMq-yJwwAZ3W8KumC3YDBUOPdcBYw4/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "Product URL": "={{ $json.productUrl }}",
+            "Current Price": "={{ $json.currentPrice }}",
+            "Product ID": "={{ $json.productId }}",
+            "Product Name": "={{ $json.productName }}",
+            "Last Updated": "={{ $now.format('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "Product URL",
+              "displayName": "Product URL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Product ID",
+              "displayName": "Product ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Product Name",
+              "displayName": "Product Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Current Price",
+              "displayName": "Current Price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Last Updated",
+              "displayName": "Last Updated",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        -96
+      ],
+      "id": "9ed039e3-5dfb-4583-b06c-190469e156ba",
+      "name": "Update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Xnqy0rt1BnmqCSFY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        16,
+        176
+      ],
+      "id": "cfc01364-0ea7-48ab-b831-8fba71fef532",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s) in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8e3a1ecd-8c54-4183-a7e1-7098e4ee67b0",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ffadc6c94397ad2c61bbd81ede85ca2b5195bac7375e9a7ab5aeb5b00756e9ff"
+  },
+  "nodeGroups": [],
+  "id": "lU3PPPy7hjSj3gul",
+  "tags": []
+}
