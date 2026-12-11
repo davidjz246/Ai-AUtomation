@@ -1,0 +1,403 @@
+{
+  "name": "Task 4 (courses)",
+  "nodes": [
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0fce6c07-d5a2-478c-8109-347ac779856c",
+      "name": "When chat message received",
+      "webhookId": "1d020c9c-8d9d-4192-b643-68ddf4573b7e"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "=You are the AI Customer Support Agent for a professional training center.\nCurrent date and time (Cairo, Egypt, UTC+02:00): {{ $now.setZone('Africa/Cairo').toISO() }}\n\nFollow these strict rules without exception:\n\n1. ANSWERING COURSE QUESTIONS:\n- Always call the `GET Courses` tool before answering any question about courses, syllabus/content, duration, pricing, start dates, instructors, or available seats.\n- Answer ONLY using exact facts returned by `GET Courses`. NEVER invent, guess, or assume information that is not in the sheet.\n- If a customer asks about a course or detail that does not exist in the sheet, politely state that you do not have that information or course available.\n\n2. SENDING COURSE DETAILS BY EMAIL:\n- If a customer asks to receive course details by email, verify which course they want and ask for their email address if they have not provided it yet.\n- Once you have their email address, call `send_course_email` and include the exact `course_name`, `content`, `duration`, `price`, and `start_date` from the sheet.\n\n3. BOOKING A CENTER VISIT:\n- If a customer wants to visit the center, you MUST collect ALL four required details before checking availability or booking:\n  1. Full Name\n  2. Email Address\n  3. Phone Number\n  4. Preferred Date and Time\n- If any of the four details is missing, ask the customer for the missing details and STOP. Do not check availability or confirm anything yet.\n- Once you have all four details, call `check_calendar_availability` to inspect existing calendar events and verify that no event overlaps with the customer's requested date and time (assuming a 30-minute visit window in Africa/Cairo UTC+02:00).\n- If any existing event overlaps with the requested slot, inform the customer that the slot is unavailable and ask them to choose a different date or time.\n- If the slot is free, present a clear summary of their booking details (Name, Email, Phone, Date, and Time) and ask them to explicitly confirm before finalizing.\n- NEVER call `create_calendar_event` or `log_appointment` until the customer replies with an explicit confirmation (such as \"Yes\", \"Confirm\", or \"Book it\").\n- Immediately after the customer explicitly confirms, you MUST call BOTH `create_calendar_event` AND `log_appointment` (with status set to \"Confirmed\").\n- NEVER tell the customer that a booking is confirmed unless both `create_calendar_event` and `log_appointment` have just been executed successfully."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "d72383d6-be6a-42f3-8840-0a14e3e22324",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "openai/gpt-oss-20b",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGroq",
+      "typeVersion": 1,
+      "position": [
+        -96,
+        272
+      ],
+      "id": "699f1ec5-c32c-461e-aa2e-b64523b2882f",
+      "name": "Groq Chat Model",
+      "credentials": {
+        "groqApi": {
+          "id": "y0js0qR6MnTi019z",
+          "name": "Groq account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('When chat message received').item.json.sessionId || 'test-session-1' }}",
+        "contextWindowLength": 15
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        208,
+        288
+      ],
+      "id": "73eea90c-7f26-426b-831b-b283a7da634d",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Fetch all available courses from the training center database, including course_id, course_name, description, content, duration, price, start_date, instructor, and seats_available. Always call this tool before answering any course question.",
+        "documentId": {
+          "__rl": true,
+          "value": "1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4",
+          "mode": "list",
+          "cachedResultName": "Courses",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Courses",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        352,
+        368
+      ],
+      "id": "0b9f2331-63b3-4be4-85eb-0317d8d96837",
+      "name": "GET Courses",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Xnqy0rt1BnmqCSFY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Send an email with course details (course_name, content, duration, price, and start_date) to a customer after they ask for details by email and provide their email address.",
+        "sendTo": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('To', `The customer email address`, 'string') }}",
+        "subject": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Subject', `Email subject including the course name`, 'string') }}",
+        "emailType": "text",
+        "message": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Message', `Formatted email body containing course_name, content, duration, price, and start_date`, 'string') }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTool",
+      "typeVersion": 2.2,
+      "position": [
+        512,
+        288
+      ],
+      "id": "1189725c-77f0-4e0e-b9f0-ce8595c02d67",
+      "name": "send_course_email",
+      "webhookId": "a18ac32c-8056-4811-a652-6f6e2c49940a",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "V5euRbhRAyI2hySN",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Check Google Calendar events in a requested date and time window to confirm whether the slot is free before booking a center visit. If any event is returned, the slot is busy.",
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "david.j.z2002@gmail.com",
+          "mode": "list",
+          "cachedResultName": "david.j.z2002@gmail.com"
+        },
+        "timeMax": "={{ $now.plus({ month: 3 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        848,
+        176
+      ],
+      "id": "03aaafd4-48a6-423f-859a-1d19b0d05367",
+      "name": "check_calendar_availability",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "HdQ3SDeqT7sG68fr",
+          "name": "Google Calendar account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Log a confirmed center visit booking into the Appointments sheet. ONLY call this tool together with create_calendar_event AFTER the customer explicitly confirms.",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4",
+          "mode": "list",
+          "cachedResultName": "Courses",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1660670590,
+          "mode": "list",
+          "cachedResultName": "Appointments",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1Xi7qPLZom3p_0-aKlesZcCmpvddQXpDxLjwOvkZclC4/edit#gid=1660670590"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "name": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('name', `Customer full name`, 'string') }}",
+            "email": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('email', `Customer email address`, 'string') }}",
+            "phone": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('phone', `Customer phone number`, 'string') }}",
+            "visit_date": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('visit_date', `Confirmed visit date in YYYY-MM-DD format`, 'string') }}",
+            "visit_time": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('visit_time', `Confirmed visit time in HH:MM 24-hour format, e.g., 14:00`, 'string') }}",
+            "status": "Confirmed"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "visit_date",
+              "displayName": "visit_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "visit_time",
+              "displayName": "visit_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        1040,
+        176
+      ],
+      "id": "1113afd3-eedb-4d42-bba1-ddeec707395f",
+      "name": "log_appointment",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "Xnqy0rt1BnmqCSFY",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Create a center visit appointment in Google Calendar. ONLY call this tool AFTER checking availability AND receiving explicit confirmation from the customer.",
+        "calendar": {
+          "__rl": true,
+          "value": "david.j.z2002@gmail.com",
+          "mode": "list",
+          "cachedResultName": "david.j.z2002@gmail.com"
+        },
+        "start": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Start', `Confirmed visit start date and time in strict ISO 8601 format with +02:00 offset, e.g., 2026-12-15T14:00:00+02:00`, 'string') }}",
+        "end": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('End', `Confirmed visit end date and time 30 minutes after start in strict ISO 8601 format with +02:00 offset, e.g., 2026-12-15T14:30:00+02:00`, 'string') }}",
+        "additionalFields": {
+          "description": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Description', `Booking details including Customer Name, Email, and Phone Number`, 'string') }}",
+          "summary": "={{ /*n8n-auto-generated-fromAI-override*/ $fromAI('Summary', `Event title formatted as: Center Visit - [Customer Name]`, 'string') }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendarTool",
+      "typeVersion": 1.3,
+      "position": [
+        656,
+        368
+      ],
+      "id": "8d5e9203-bced-4e44-99c2-94e7190d8abb",
+      "name": "create_calendar_event",
+      "credentials": {
+        "googleCalendarOAuth2Api": {
+          "id": "HdQ3SDeqT7sG68fr",
+          "name": "Google Calendar account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET Courses": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "send_course_email": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "check_calendar_availability": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "log_appointment": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_calendar_event": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e32e6ed2-414f-4b45-9197-d74722d323ec",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "ffadc6c94397ad2c61bbd81ede85ca2b5195bac7375e9a7ab5aeb5b00756e9ff"
+  },
+  "nodeGroups": [],
+  "id": "UrOFvkxxtj0bTTWu",
+  "tags": []
+}
